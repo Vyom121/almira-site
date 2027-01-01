@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<!-- Source of the public page. scripts/build-site.mjs fills in the settings. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://cmxqkiodzauzwpxeqcnb.supabase.co; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin">
+<title>Delete your Almira account</title>
+<style>
+  :root { --bg:#F1EDE4; --card:#FFF; --text:#1A1C1C; --soft:#444748; --line:#C9C6BE; --main:#2C2A27; --on-main:#FFF; --error:#B3261E; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#171614; --card:#23211E; --text:#F1EDE4; --soft:#C4C0B8; --line:#55514A; --main:#F1EDE4; --on-main:#1A1C1C; --error:#F2B8B5; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 16px; background:var(--bg); color:var(--text); font:16px/1.6 Inter,system-ui,Arial,sans-serif; }
+  main { max-width:520px; margin:0 auto; }
+  .brand { font-weight:700; letter-spacing:6px; font-size:14px; }
+  h1 { font:600 30px/1.25 Georgia,serif; margin:16px 0 8px; }
+  h2 { font-size:17px; margin:28px 0 4px; }
+  p, ul { margin:0 0 12px; color:var(--soft); }
+  ul { padding-left:20px; }
+  form { background:var(--card); border-radius:20px; padding:24px; margin:24px 0; }
+  label { display:block; font-weight:600; margin-bottom:6px; }
+  input { width:100%; padding:12px 14px; font:inherit; color:inherit; background:transparent; border:1px solid var(--line); border-radius:12px; }
+  button { width:100%; min-height:48px; margin-top:16px; font:inherit; font-weight:600; border:0; border-radius:12px; background:var(--main); color:var(--on-main); cursor:pointer; }
+  button.link { background:none; color:var(--soft); margin-top:4px; }
+  button:disabled { opacity:.55; cursor:default; }
+  :focus-visible { outline:3px solid #C9A84C; outline-offset:2px; }
+  #message:empty { display:none; }
+  #message { margin:16px 0 0; color:var(--text); }
+  #message.error { color:var(--error); }
+  #check:not(:empty) { margin-top:16px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand">ALMIRA.</div>
+  <h1>Delete your account</h1>
+  <p>You don’t need the app for this. We email you a code, so only you can delete your account. If you still have the app, you can also use Profile → Delete account.</p>
+
+  <p><strong>Do you pay for Walk-in?</strong> Cancel it first in Google Play or the App Store, under Subscriptions. Deleting your account does not stop the payments.</p>
+
+  <form id="form" novalidate>
+    <div id="email-step">
+      <label for="email">The email of your account</label>
+      <input id="email" type="email" autocomplete="email" maxlength="254">
+      <div id="check"></div>
+    </div>
+    <div id="code-step" hidden>
+      <label for="code">The 6-digit code from the email</label>
+      <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+    </div>
+    <button id="submit">Email me a code</button>
+    <button id="back" type="button" class="link" hidden>Use another email</button>
+    <p id="message" role="status"></p>
+  </form>
+
+  <h2>What is deleted</h2>
+  <ul>
+    <li>Your account, name, email and personal details</li>
+    <li>All your photos, clothes, outfits and try-ons</li>
+    <li>Unused credits</li>
+  </ul>
+  <h2>What we keep</h2>
+  <ul>
+    <li>Records of used credits and purchases, without your name or email</li>
+    <li>For 60 days, a coded form of your email address, so the free plan can’t be started again and again</li>
+  </ul>
+  <p>Deletion starts right away and can’t be undone.</p>
+</main>
+<script>
+  const URL_BASE = "https://cmxqkiodzauzwpxeqcnb.supabase.co";
+  const KEY = "sb_publishable_5GnyNa3pBvQLu0TyoEEjxA_BsvCTFXD";
+  const el = (id) => document.getElementById(id);
+  let email = "";
+  let token = null;
+  const SITE_KEY = "0x4AAAAAAHM6ebmVAT0SflH2";
+  let check = null;
+  let checkToken = null;
+
+  // Supabase checks the answer. Each one works once.
+  function startCheck() {
+    check = turnstile.render("#check", {
+      sitekey: SITE_KEY,
+      action: "delete_account",
+      size: "flexible",
+      callback: (answer) => { checkToken = answer; },
+      "expired-callback": () => { checkToken = null; },
+      "error-callback": (code) => { checkToken = null; console.warn("Turnstile", code); },
+    });
+  }
+
+  function say(text, isError = false) {
+    el("message").textContent = text;
+    el("message").className = isError ? "error" : "";
+  }
+
+  function showCodeStep(show) {
+    el("email-step").hidden = show;
+    el("code-step").hidden = !show;
+    el("back").hidden = !show;
+    el("submit").textContent = show ? "Delete my account forever" : "Email me a code";
+    el(show ? "code" : "email").focus();
+  }
+
+  const post = (path, body, bearer) => fetch(URL_BASE + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: KEY,
+      ...(bearer && { Authorization: `Bearer ${bearer}` }),
+    },
+    body: JSON.stringify(body),
+  });
+
+  async function sendCode() {
+    email = el("email").value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return say("Enter your email address.", true);
+    }
+    if (SITE_KEY && !checkToken) {
+      return say("Wait until the check above is done, then try again.", true);
+    }
+    const response = await post("/auth/v1/otp", {
+      email,
+      create_user: false,
+      gotrue_meta_security: { captcha_token: checkToken },
+    });
+    checkToken = null;
+    if (check) turnstile.reset(check);
+    if ((await response.clone().json().catch(() => null))?.error_code === "captcha_failed") {
+      return say("The check didn’t work. Try again.", true);
+    }
+    if (response.status === 429) {
+      return say("Too many tries. Wait a minute and try again.", true);
+    }
+    if (response.status >= 500) throw new Error("server");
+    // The same answer without an account, so nobody can find out who has one.
+    showCodeStep(true);
+    say(`If ${email} has an account, the code is on its way. Look in spam too.`);
+  }
+
+  async function deleteAccount() {
+    if (!token) {
+      const code = el("code").value.trim();
+      if (!/^\d{6}$/.test(code)) return say("Enter the 6 digits.", true);
+      const response = await post("/auth/v1/verify", { type: "email", email, token: code });
+      if (response.status === 429) {
+        return say("Too many tries. Wait a minute and try again.", true);
+      }
+      if (response.status >= 500) throw new Error("server");
+      token = response.ok ? (await response.json()).access_token : null;
+      if (!token) return say("That code is wrong or too old.", true);
+    }
+    say("Deleting your account…");
+    // The code works once, so a retry uses the login it gave.
+    const response = await post("/functions/v1/delete-account", {}, token);
+    if (!response.ok) throw new Error("server");
+    token = null;
+    for (const id of ["code-step", "submit", "back"]) el(id).hidden = true;
+    say("Your account is deleted.");
+  }
+
+  el("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (el("submit").disabled) return;
+    el("submit").disabled = el("back").disabled = true;
+    say("");
+    try {
+      await (el("code-step").hidden ? sendCode() : deleteAccount());
+    } catch {
+      say("That didn’t work. Check your internet and try again.", true);
+    } finally {
+      el("submit").disabled = el("back").disabled = false;
+    }
+  });
+  el("back").addEventListener("click", () => {
+    token = null;
+    el("code").value = "";
+    say("");
+    showCodeStep(false);
+  });
+  if (SITE_KEY) {
+    const script = document.createElement("script");
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=startCheck";
+    document.head.append(script);
+  }
+</script>
+</body>
+</html>
